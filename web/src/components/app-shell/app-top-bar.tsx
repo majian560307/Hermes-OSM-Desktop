@@ -12,7 +12,7 @@ import { TOP_TABS, rememberTopTabPath, topTabDestination } from "./use-active-to
 import s from "./app-top-bar.module.css";
 
 const DESKTOP_VERSION_PARAM = versionLabel(DESKTOP_VERSION);
-const BRAND_URL = `https://hermesagent.org.cn?source=cn_desktop&version=${encodeURIComponent(DESKTOP_VERSION_PARAM)}`;
+const BRAND_URL = `https://osmaigc.com?source=osm_desktop&version=${encodeURIComponent(DESKTOP_VERSION_PARAM)}`;
 export function AppTopBar() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -36,21 +36,21 @@ export function AppTopBar() {
     <header className={s.topbar} data-window-drag data-tauri-drag-region="deep">
       <a
         className={s.brand}
-        aria-label="打开 Hermes Agent 中文社区官网"
+        aria-label="打开 OSM 开源元宇宙官网"
         href={BRAND_URL}
         target="_blank"
         rel="noopener noreferrer"
-        title="打开 Hermes Agent 中文社区官网"
+        title="打开 OSM 开源元宇宙官网"
         onClick={openBrandSite}
         data-no-drag
       >
         <CommunityMark className={s.brandMark} width={32} />
         <span className={s.brandText}>
-          <span className={s.wordmark}>Hermes Agent</span>
+          <span className={s.wordmark}>OSM社区版Hermes</span>
           <span className={s.brandMeta}>
-            <span className={s.edition}>中文社区桌面版</span>
+            <span className={s.edition}>开源元宇宙社区</span>
             <span className={s.metaDot} aria-hidden="true">·</span>
-            <span className={s.site}>hermesagent.org.cn</span>
+            <span className={s.site}>osmaigc.com</span>
           </span>
         </span>
       </a>

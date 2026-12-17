@@ -1284,7 +1284,7 @@ export function KernelSection({ showHeading = true }: SettingsSectionProps) {
       <SettingsHero
         ok={isAttachedConnection || isolationOk}
         icon={isRemote ? <Globe2 size={24} /> : isLocalConnection ? <Cable size={24} /> : isolationOk ? <ShieldCheck size={24} /> : <Bug size={24} />}
-        eyebrow="Hermes Agent 中文社区桌面版内核"
+        eyebrow="OSM社区版Hermes 内核"
         title={isAttachedConnection ? `已连接${attachedConnectionLabel}` : isolationOk ? (process?.ownsProcess ? "内置内核正在运行" : "已连接到本机内核") : "正在读取内核状态…"}
         description={
           isAttachedConnection

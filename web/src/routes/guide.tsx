@@ -97,7 +97,7 @@ export function GuideRoute() {
           }
         />
         <div>
-          <p>Hermes Agent 中文社区桌面版</p>
+          <p>OSM社区版Hermes</p>
           <h1>你想怎么开始使用 Hermes？</h1>
           <span>拿不准的话，选“开箱即用”就好，适合绝大多数人。</span>
         </div>

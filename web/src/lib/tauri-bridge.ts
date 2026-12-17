@@ -995,7 +995,7 @@ function showBootstrapOverlay(initialMessage: string): {
     "style",
     "font-size:16px;font-weight:700;letter-spacing:0.02em;color:#fbfaf6;",
   );
-  title.textContent = "Hermes Agent 中文社区桌面版";
+  title.textContent = "OSM社区版Hermes";
   panel.appendChild(title);
 
   const brand = document.createElement("div");
@@ -1120,7 +1120,7 @@ function showBootstrapOverlay(initialMessage: string): {
     "font-size:11px;" +
       "color:rgba(255,255,255,0.45);letter-spacing:0.06em;text-transform:uppercase;",
   );
-  sub.textContent = "Hermes Agent 中文社区桌面版 · 启动中";
+  sub.textContent = "OSM社区版Hermes · 启动中";
   panel.appendChild(sub);
 
   root.appendChild(panel);
