@@ -1,5 +1,11 @@
 # Hermes Agent CN Desktop
 
+> **OSM 开源元宇宙社区版 Hermes（OSM Hermes）**
+>
+> 本仓库由 [OSM 开源元宇宙](https://osmaigc.com) 维护，基于上游 [Hermes-CN-Desktop](https://github.com/Eynzof/Hermes-CN-Desktop) 改造，沿用其 PolyForm Noncommercial 1.0.0 许可，**仅作非商业发行**。
+> OSM 版相对上游的改动：应用身份 `OSM Hermes`（identifier `com.osmaigc.hermes`）；界面标题「OSM社区版Hermes」；默认更新链从 hermesagent.org.cn 切到 osmaigc.com 占位；EULA 增加 OSM 非商业改造声明；内核固定用上游签名 runtime `runtime-v1.0.3-cn.2`。
+> 构建与验证记录见维护者内部的 BUILD-NOTES（不在仓库内）。外观（OSM 视觉）重设计为下一阶段。
+
 简体中文 · [English](./README.en-US.md)
 
 [![web-test](https://github.com/Eynzof/Hermes-CN-Desktop/actions/workflows/web-test.yml/badge.svg)](https://github.com/Eynzof/Hermes-CN-Desktop/actions/workflows/web-test.yml)
