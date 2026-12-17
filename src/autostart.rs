@@ -140,8 +140,8 @@ mod platform {
     use super::{remove_file, write_file, Entry, AUTOSTART_ARG};
     use std::path::{Path, PathBuf};
 
-    const LABEL: &str = "cn.org.hermesagent.desktop.autostart";
-    const BUNDLE_ID: &str = "cn.org.hermesagent.desktop";
+    const LABEL: &str = "com.osmaigc.hermes.autostart";
+    const BUNDLE_ID: &str = "com.osmaigc.hermes";
 
     #[link(name = "ServiceManagement", kind = "framework")]
     extern "C" {}

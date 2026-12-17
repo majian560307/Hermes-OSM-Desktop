@@ -395,7 +395,7 @@ fn main() {
                 ),
             };
             let window_builder = tauri::WebviewWindowBuilder::new(app, tray::MAIN_WINDOW_LABEL, window_url)
-                .title("Hermes Agent 中文社区桌面版")
+                .title("OSM Hermes")
                 .inner_size(1240.0, 820.0)
                 .min_inner_size(960.0, 680.0)
                 // 收到托盘后页面还要发通知、刷新状态；系统默认几分钟后会把隐藏的页面整个暂停。

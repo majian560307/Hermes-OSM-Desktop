@@ -34,19 +34,18 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub const UPDATE_CONFIG_SCHEMA_VERSION: u32 = 2;
-pub const DEFAULT_RELEASE_MANIFEST_URL: &str = "https://desktop.hermesagent.org.cn/latest.json";
-pub const DEFAULT_RUNTIME_BASE_URL: &str = "https://desktop.hermesagent.org.cn/runtime";
-pub const DEFAULT_SHELL_UPDATE_ENDPOINT: &str = "https://hot-update.hermesagent.org.cn/v1/check/{{channel}}/{{target}}/{{arch}}/{{current_version}}";
+pub const DEFAULT_RELEASE_MANIFEST_URL: &str = "https://osmaigc.com/hermes/latest.json";
+pub const DEFAULT_RUNTIME_BASE_URL: &str = "https://osmaigc.com/hermes/runtime";
+pub const DEFAULT_SHELL_UPDATE_ENDPOINT: &str = "https://osmaigc.com/hermes/update/v1/check/{{channel}}/{{target}}/{{arch}}/{{current_version}}";
 pub const DEFAULT_CHANNEL: &str = "stable";
 pub const DEFAULT_TIMEOUT_SECONDS: u64 = 10;
 const UPDATE_CONFIG_FILE: &str = "update-config.json";
 const ALLOWED_CHANNELS: &[&str] = &["stable", "beta", "canary", "prototype"];
 const MIN_TIMEOUT_SECONDS: u64 = 1;
 const MAX_TIMEOUT_SECONDS: u64 = 300;
-const UPDATE_TOKEN_SERVICE: &str = "cn.org.hermesagent.desktop.hot-update";
+const UPDATE_TOKEN_SERVICE: &str = "com.osmaigc.hermes.hot-update";
 const UPDATE_CONTROL_HOSTS: &[&str] = &[
-    "hot-update-staging.hermesagent.org.cn",
-    "hot-update.hermesagent.org.cn",
+    "osmaigc.com",
 ];
 
 /// A mirror entry shown in the settings UI. Only the two URL fields are

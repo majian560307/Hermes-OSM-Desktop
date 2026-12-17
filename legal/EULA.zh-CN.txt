@@ -1,6 +1,8 @@
-Hermes Agent CN Desktop 许可说明
+OSM Hermes（OSM 开源元宇宙社区版）许可说明
 
 本软件的非商业使用遵守仓库根目录 LICENSE 文件中的 PolyForm Noncommercial License 1.0.0。安装、复制、修改、分发和使用本软件，即表示你接受该许可证条款及本许可说明中关于商业授权的补充说明。
+
+OSM Hermes 由 OSM 开源元宇宙基于 Hermes Agent 中文社区桌面版（PolyForm Noncommercial License 1.0.0）改造维护，仅作非商业发行；上游壳与内核组件的原始许可与版权声明按其 LICENSE 保留。下方商业授权条款系上游权利人的安排，OSM 开源元宇宙不提供任何商业授权。
 
 商业使用、商业分发、商业集成、托管销售，或将本软件作为商业产品、商业服务、付费交付物或营利性业务的一部分使用，均需提前获得青岛万德缦思网络科技有限公司的单独书面授权。
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicegoodthings/tauri-schema/main/tauri.conf.schema.json",
-  "productName": "Hermes Agent CN Desktop",
+  "productName": "OSM Hermes",
   "version": "1.0.3",
-  "identifier": "cn.org.hermesagent.desktop",
+  "identifier": "com.osmaigc.hermes",
   "build": {
     "beforeDevCommand": "pnpm --filter @hermes/web dev",
     "beforeBuildCommand": "pnpm --filter @hermes/web build:desktop",
@@ -25,7 +25,7 @@
   },
   "bundle": {
     "active": true,
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "targets": [
       "nsis",
       "dmg",
@@ -40,12 +40,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "publisher": "Hermes Agent CN Contributors",
-    "homepage": "https://hermesagent.org.cn",
-    "copyright": "Copyright © 2026 Hermes Agent CN Contributors",
+    "publisher": "OSM 开源元宇宙",
+    "homepage": "https://osmaigc.com",
+    "copyright": "Copyright © 2026 OSM 开源元宇宙",
     "category": "DeveloperTool",
-    "shortDescription": "Hermes Agent Chinese Community Desktop",
-    "longDescription": "Desktop app for Hermes Agent Chinese Community Edition.",
+    "shortDescription": "OSM Hermes — 开源元宇宙社区桌面版（非商业发行）",
+    "longDescription": "OSM 开源元宇宙社区专用桌面版：兼容 Hermes Agent 底层内核，由 OSM 开源元宇宙维护，非商业发行。",
     "licenseFile": "legal/EULA.zh-CN.rtf",
     "resources": {
       "static/bundled-runtime/": "bundled-runtime/",
