@@ -1,0 +1,79 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nicegoodthings/tauri-schema/main/tauri.conf.schema.json",
+  "productName": "Hermes Agent CN Desktop",
+  "version": "1.0.3",
+  "identifier": "cn.org.hermesagent.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @hermes/web dev",
+    "beforeBuildCommand": "pnpm --filter @hermes/web build:desktop",
+    "devUrl": "http://localhost:9545",
+    "frontendDist": "./web/dist"
+  },
+  "app": {
+    "security": {
+      "csp": "default-src 'self' hermesui: http://hermesui.localhost; script-src 'self' 'unsafe-inline' hermesui: http://hermesui.localhost; style-src 'self' 'unsafe-inline' hermesui: http://hermesui.localhost; connect-src 'self' ipc://localhost http://ipc.localhost http://localhost:* http://127.0.0.1:* ws://127.0.0.1:* wss://127.0.0.1:* ws://localhost:* wss://localhost:*; img-src 'self' data: blob: hermesui: http://hermesui.localhost; font-src 'self' data:; media-src 'self' data: blob:; frame-src 'self' http://localhost:* http://127.0.0.1:*"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU1NjJBNUEyRDBGREI3RgpSV1IvMnc4dFdpcFdEcm8yRFUrTlVjVWNWVWlTWEJGOFRpTFpvNEk3QzVmYVJ3QUIzZUlLSitPUgo=",
+      "endpoints": [],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": [
+      "nsis",
+      "dmg",
+      "deb",
+      "appimage"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "Hermes Agent CN Contributors",
+    "homepage": "https://hermesagent.org.cn",
+    "copyright": "Copyright © 2026 Hermes Agent CN Contributors",
+    "category": "DeveloperTool",
+    "shortDescription": "Hermes Agent Chinese Community Desktop",
+    "longDescription": "Desktop app for Hermes Agent Chinese Community Edition.",
+    "licenseFile": "legal/EULA.zh-CN.rtf",
+    "resources": {
+      "static/bundled-runtime/": "bundled-runtime/",
+      "static/dashboard/": "dashboard/",
+      "static/bundled-skills/": "bundled-skills/",
+      "static/bundled-plugins/": "bundled-plugins/",
+      "legal/agency-agents.MIT.txt": "agency-agents.MIT.txt",
+      "legal/HarmonyOS_Sans_LICENSE.txt": "HarmonyOS_Sans_LICENSE.txt"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "template": "installer/nsis/installer.nsi",
+        "installerHooks": "installer/nsis/hooks.nsh",
+        "languages": [
+          "SimpChinese"
+        ],
+        "customLanguageFiles": {
+          "SimpChinese": "installer/nsis/SimpChinese.nsh"
+        },
+        "displayLanguageSelector": false
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    }
+  }
+}

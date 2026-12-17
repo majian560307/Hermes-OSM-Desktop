@@ -1,0 +1,96 @@
+import { useState } from "react";
+import { Brain, Check } from "lucide-react";
+import { Popover } from "@hermes/shared-ui";
+import {
+  DEFAULT_REASONING_EFFORT,
+  REASONING_EFFORTS,
+  REASONING_EFFORT_LABELS,
+  REASONING_EFFORT_SHORT_LABELS,
+  type ReasoningEffort,
+} from "@/lib/reasoning-effort";
+import s from "./reasoning-effort-menu.module.css";
+
+export interface ReasoningEffortMenuProps {
+  /** 当前思考强度；null 表示对话和配置里都没设置（后端回落到默认档）。 */
+  value: ReasoningEffort | null;
+  onSelect: (effort: ReasoningEffort) => void | Promise<void>;
+  disabled?: boolean;
+}
+
+/**
+ * 工具栏里的「思考强度」入口：紧贴模型选择按钮，展示当前会话的思考强度，
+ * 点开后可在 关闭/最小/低/中/高/极高/最大 之间切换。只影响当前对话，
+ * 下一轮生效。
+ */
+export function ReasoningEffortMenu({ value, onSelect, disabled }: ReasoningEffortMenuProps) {
+  const [open, setOpen] = useState(false);
+
+  const thinkingOn = value !== null && value !== "none";
+  // trigger 副标题：关闭 → "关闭"；已设置 → 档位；未设置 → "默认(中)"。
+  const triggerHint =
+    value === "none"
+      ? REASONING_EFFORT_SHORT_LABELS.none
+      : value
+        ? REASONING_EFFORT_SHORT_LABELS[value]
+        : `默认·${REASONING_EFFORT_SHORT_LABELS[DEFAULT_REASONING_EFFORT]}`;
+  const triggerTitle = value
+    ? `思考强度：${REASONING_EFFORT_LABELS[value]}`
+    : `思考强度：默认（${REASONING_EFFORT_LABELS[DEFAULT_REASONING_EFFORT]}）`;
+
+  const handleSelect = (effort: ReasoningEffort) => {
+    setOpen(false);
+    void onSelect(effort);
+  };
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className={s.trigger}
+          disabled={disabled}
+          data-active={thinkingOn || open ? "true" : undefined}
+          data-state={open ? "open" : undefined}
+          title={triggerTitle}
+          aria-haspopup="menu"
+          aria-expanded={open}
+        >
+          <Brain className={s.triggerIcon} aria-hidden="true" />
+          <span>思考</span>
+          <small>{triggerHint}</small>
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className={s.menu} side="top" align="start">
+          <div className={s.menuTitle}>思考强度</div>
+          <div className={s.menuList} role="menu" aria-label="思考强度">
+            {REASONING_EFFORTS.map((effort) => {
+              const isActive = effort === value;
+              return (
+                <button
+                  key={effort}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isActive}
+                  className={s.menuItem}
+                  data-active={isActive ? "true" : undefined}
+                  onClick={() => handleSelect(effort)}
+                >
+                  <span className={s.menuItemLabel}>{REASONING_EFFORT_LABELS[effort]}</span>
+                  {isActive && <Check className={s.menuCheck} aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className={s.menuFoot}>
+            {thinkingOn
+              ? "模型会先思考再回答，强度越高越慢，也越耗 Token。"
+              : value === "none"
+                ? "关闭思考，回答更快，也更省 Token。"
+                : `不设置时默认为“${REASONING_EFFORT_LABELS[DEFAULT_REASONING_EFFORT]}”。`}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

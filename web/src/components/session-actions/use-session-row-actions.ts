@@ -1,0 +1,223 @@
+import { useCallback, useState } from "react";
+import type { SessionSummary } from "@hermes/protocol";
+import { exportSessionJson } from "@/lib/session-export";
+import { renameSession, type RenameDeps } from "@/lib/session-rename";
+import { togglePinnedSession, unpinSessions } from "@/lib/session-ui-state";
+import {
+  describeDeleteFailure,
+  describeSessionMutationError,
+  type DeleteOutcome,
+  type SessionRef,
+} from "@/lib/session-mutations";
+
+export interface UseSessionRowActionsOptions {
+  /** Delete sessions and resolve with the ids that actually succeeded. */
+  /** 连档案一起给：同一个 id 可能在几个档案里（导入备份），删的是列表里这一行。 */
+  deleteSessions: (targets: SessionRef[]) => Promise<DeleteOutcome | undefined>;
+  /** True while a delete request is in flight (disables menu/confirm buttons). */
+  isDeleting: boolean;
+  /** Gateway rename deps, typically destructured from `useGateway()`. */
+  setSessionTitle: RenameDeps["setSessionTitle"];
+  resumeSession: RenameDeps["resumeSession"];
+  /** Archive a single session, typically `useArchiveSession().mutate`. */
+  archive: (id: string) => void;
+  profile?: string | null;
+  /** Side effect after a successful delete (e.g. clear active session / route). */
+  onDeleted?: (succeededIds: string[]) => void;
+}
+
+export interface UseSessionRowActions {
+  // menu
+  openMenuId: string | null;
+  setOpenMenuId: (id: string | null) => void;
+  /** True while a delete request is in flight (mirrors the injected option). */
+  isDeleting: boolean;
+  // pin (state itself lives in the caller via subscribeSessionUiStateChanges)
+  togglePin: (sessionId: string) => void;
+  // rename
+  renamingSession: SessionSummary | null;
+  renameValue: string;
+  renameError: string;
+  renameSaving: boolean;
+  startRename: (session: SessionSummary) => void;
+  closeRename: () => void;
+  setRenameValue: (next: string) => void;
+  submitRename: () => Promise<void>;
+  // archive
+  handleArchive: (session: SessionSummary) => void;
+  exportError: string;
+  clearExportError: () => void;
+  handleExport: (session: SessionSummary) => Promise<void>;
+  // delete (array form works for single or many)
+  deleteTargets: SessionSummary[] | null;
+  /** 删除失败的原因；对话框保持打开，显示在按钮上方。 */
+  deleteError: string | null;
+  openDeleteDialog: (targets: SessionSummary[]) => void;
+  closeDeleteDialog: () => void;
+  confirmDelete: () => Promise<void>;
+}
+
+/**
+ * State machine for a single session's row actions (pin / rename / export /
+ * archive / delete) backing the shared `SessionRowMenu` + action modals.
+ *
+ * Deliberately excludes bulk-delete selection mode — that stays in the history
+ * page. Pin state is not owned here: callers already track pinned ids via
+ * `subscribeSessionUiStateChanges`, so `togglePin` only flips persistence and
+ * lets the caller's subscription refresh.
+ */
+export function useSessionRowActions({
+  deleteSessions,
+  isDeleting,
+  setSessionTitle,
+  resumeSession,
+  archive,
+  profile,
+  onDeleted,
+}: UseSessionRowActionsOptions): UseSessionRowActions {
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [renamingSession, setRenamingSession] = useState<SessionSummary | null>(null);
+  const [renameValue, setRenameValueState] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [renameSaving, setRenameSaving] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<SessionSummary[] | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState("");
+
+  const togglePin = useCallback((sessionId: string) => {
+    togglePinnedSession(sessionId);
+  }, []);
+
+  // Editing the field clears any prior error, mirroring history's onChange.
+  const setRenameValue = useCallback((next: string) => {
+    setRenameValueState(next);
+    setRenameError("");
+  }, []);
+
+  const startRename = useCallback((session: SessionSummary) => {
+    setOpenMenuId(null);
+    setRenamingSession(session);
+    setRenameValueState(
+      (session.title || session.preview || session.id).replace(/\s+/g, " ").trim(),
+    );
+    setRenameError("");
+  }, []);
+
+  const closeRename = useCallback(() => {
+    setRenamingSession(null);
+    setRenameValueState("");
+    setRenameError("");
+  }, []);
+
+  const submitRename = useCallback(async () => {
+    const session = renamingSession;
+    if (!session) return;
+    const title = renameValue.trim();
+    if (!title) {
+      setRenameError("请输入对话名称");
+      return;
+    }
+    setRenameSaving(true);
+    setRenameError("");
+    try {
+      await renameSession(session.id, title, { setSessionTitle, resumeSession }, session.profile ?? profile);
+      closeRename();
+    } catch (error) {
+      setRenameError(error instanceof Error ? error.message : "重命名失败");
+    } finally {
+      setRenameSaving(false);
+    }
+  }, [closeRename, profile, renameValue, renamingSession, resumeSession, setSessionTitle]);
+
+  const handleArchive = useCallback(
+    (session: SessionSummary) => {
+      setOpenMenuId(null);
+      archive(session.id);
+    },
+    [archive],
+  );
+
+  const clearExportError = useCallback(() => setExportError(""), []);
+
+  const handleExport = useCallback(
+    async (session: SessionSummary) => {
+      setOpenMenuId(null);
+      setExportError("");
+      try {
+        await exportSessionJson(session.id, session.profile ?? profile);
+      } catch (error) {
+        setExportError(error instanceof Error ? error.message : "导出对话失败");
+      }
+    },
+    [profile],
+  );
+
+  const openDeleteDialog = useCallback((targets: SessionSummary[]) => {
+    const uniqueTargets = Array.from(
+      new Map(targets.map((session) => [session.id, session])).values(),
+    );
+    if (uniqueTargets.length === 0) return;
+    setOpenMenuId(null);
+    setDeleteError(null);
+    setDeleteTargets(uniqueTargets);
+  }, []);
+
+  const closeDeleteDialog = useCallback(() => {
+    if (isDeleting) return;
+    setDeleteTargets(null);
+    setDeleteError(null);
+  }, [isDeleting]);
+
+  const confirmDelete = useCallback(async () => {
+    if (!deleteTargets?.length) return;
+    const targets = deleteTargets.map((session) => ({ id: session.id, profile: session.profile ?? profile }));
+    let result: DeleteOutcome | undefined;
+    try {
+      result = await deleteSessions(targets);
+    } catch (error) {
+      setDeleteError(`删除失败：${describeSessionMutationError(error)}`);
+      return;
+    }
+    const succeededIds = result?.succeededIds ?? [];
+    if (succeededIds.length > 0) {
+      // Defensive: the delete mutation already unpins, but unpinSessions is
+      // idempotent (no write/event when nothing changed).
+      unpinSessions(succeededIds);
+      onDeleted?.(succeededIds);
+    }
+    const failure = result ? describeDeleteFailure(result) : null;
+    if (failure && result?.failed?.length) {
+      // 失败的对话留在对话框里，原因写清楚，用户可以直接重试或取消。
+      const failedIds = new Set(result.failed.map((item) => item.id));
+      setDeleteTargets(deleteTargets.filter((session) => failedIds.has(session.id)));
+      setDeleteError(failure);
+      return;
+    }
+    setDeleteError(null);
+    setDeleteTargets(null);
+  }, [deleteSessions, deleteTargets, onDeleted, profile]);
+
+  return {
+    openMenuId,
+    setOpenMenuId,
+    isDeleting,
+    togglePin,
+    renamingSession,
+    renameValue,
+    renameError,
+    renameSaving,
+    startRename,
+    closeRename,
+    setRenameValue,
+    submitRename,
+    handleArchive,
+    exportError,
+    clearExportError,
+    handleExport,
+    deleteTargets,
+    deleteError,
+    openDeleteDialog,
+    closeDeleteDialog,
+    confirmDelete,
+  };
+}

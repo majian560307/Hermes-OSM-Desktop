@@ -1,0 +1,37 @@
+/* Hermes Design Tokens — Typography */
+
+/* Bundled HarmonyOS Sans SC (full, unmodified files) so Windows/Linux users
+   without the typeface installed still get the brand font instead of falling
+   back to Microsoft YaHei. The font's license forbids modification, so the full
+   SC weights ship as-is (no subsetting); see legal/HarmonyOS_Sans_LICENSE.txt
+   and the attribution in Settings → 关于. Vite hashes these and rewrites the
+   relative url() to honour the `base: "./"` custom-protocol asset paths. */
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src:
+    local("HarmonyOS Sans SC"),
+    url("./fonts/HarmonyOS_Sans_SC_Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src:
+    local("HarmonyOS Sans SC"),
+    url("./fonts/HarmonyOS_Sans_SC_Bold.woff2") format("woff2");
+}
+
+:root {
+  --h-font-ui: "HarmonyOS Sans SC", "HarmonyOS Sans", "Microsoft YaHei UI",
+    "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  --h-font-cn: var(--h-font-ui);
+  /* Use a fixed-width face for code, then the bundled sans for missing CJK glyphs. */
+  --h-font-mono: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", "SF Mono",
+    Menlo, Monaco, Consolas, "DejaVu Sans Mono", "Liberation Mono", "Courier New",
+    "HarmonyOS Sans SC", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", monospace;
+}

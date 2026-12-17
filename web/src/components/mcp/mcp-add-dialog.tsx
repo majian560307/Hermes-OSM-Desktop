@@ -1,0 +1,173 @@
+import { useState } from "react";
+import { Button, Field, Input, Select, Textarea } from "@hermes/shared-ui";
+import type { McpServerCreate } from "@hermes/protocol";
+import { useAddMcpServer } from "@/hooks/use-mcp";
+import { McpDialogShell } from "./mcp-dialog-shell";
+import { errText, parseArgs, parseEnv } from "./parse";
+import s from "./mcp.module.css";
+
+type Transport = "http" | "stdio";
+
+export function McpAddDialog({
+  existingNames,
+  onClose,
+  onSaved,
+}: {
+  existingNames: string[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const add = useAddMcpServer();
+  const [name, setName] = useState("");
+  const [transport, setTransport] = useState<Transport>("http");
+  const [auth, setAuth] = useState("");
+  const [url, setUrl] = useState("");
+  const [command, setCommand] = useState("");
+  const [args, setArgs] = useState("");
+  const [env, setEnv] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = () => {
+    setError(null);
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError("请填写服务名称");
+      return;
+    }
+    if (existingNames.includes(trimmed)) {
+      setError("已经有同名的服务了");
+      return;
+    }
+    if (transport === "http" && !url.trim()) {
+      setError("HTTP/SSE 服务需要填写 URL");
+      return;
+    }
+    if (transport === "stdio" && !command.trim()) {
+      setError("stdio 服务需要填写命令");
+      return;
+    }
+
+    const body: McpServerCreate = { name: trimmed };
+    if (transport === "http") {
+      body.url = url.trim();
+      if (auth) body.auth = auth;
+    } else {
+      body.command = command.trim();
+      try {
+        const argList = parseArgs(args);
+        if (argList.length) body.args = argList;
+      } catch (error) { setError(errText(error)); return; }
+    }
+    const envMap = parseEnv(env);
+    if (Object.keys(envMap).length) body.env = envMap;
+
+    add.mutate(body, {
+      onSuccess: () => {
+        onSaved();
+        onClose();
+      },
+      onError: (err) => setError(errText(err)),
+    });
+  };
+
+  return (
+    <McpDialogShell
+      open
+      title="添加 MCP 服务"
+      busy={add.isPending}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={add.isPending}>
+            取消
+          </Button>
+          <Button
+            variant="solid"
+            tone="accent"
+            onClick={submit}
+            loading={add.isPending}
+            disabled={name.trim().length === 0}
+          >
+            添加
+          </Button>
+        </>
+      }
+    >
+      <Field label="名称" required hint="可用字母、数字、- 和 _，会出现在这个服务的工具名里。">
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="例如 filesystem"
+          mono
+          autoFocus
+          disabled={add.isPending}
+        />
+      </Field>
+
+      <Field label="传输方式">
+        <Select
+          aria-label="传输方式"
+          value={transport}
+          onChange={(e) => setTransport(e.target.value as Transport)}
+          disabled={add.isPending}
+        >
+          <option value="http">HTTP / SSE（远程服务）</option>
+          <option value="stdio">stdio（本地命令）</option>
+        </Select>
+      </Field>
+
+      {transport === "http" ? (
+        <>
+        <Field label="认证方式">
+          <Select aria-label="认证方式" value={auth} onChange={(event) => setAuth(event.target.value)} disabled={add.isPending}>
+            <option value="">无认证</option>
+            <option value="oauth">OAuth 浏览器授权</option>
+          </Select>
+        </Field>
+        <Field label="URL" required>
+          <Input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://example.com/mcp"
+            mono
+            disabled={add.isPending}
+          />
+        </Field>
+        </>
+      ) : (
+        <>
+          <Field label="命令" required>
+            <Input
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              placeholder="npx"
+              mono
+              disabled={add.isPending}
+            />
+          </Field>
+          <Field label="参数（可选）" hint="用空格或逗号分隔；带空格的路径请加引号。">
+            <Input
+              value={args}
+              onChange={(e) => setArgs(e.target.value)}
+              placeholder="-y @modelcontextprotocol/server-filesystem /tmp"
+              mono
+              disabled={add.isPending}
+            />
+          </Field>
+        </>
+      )}
+
+      <Field label="环境变量（可选）" hint="每行一个 KEY=VALUE，比如 API Key。">
+        <Textarea
+          className={s.envArea}
+          value={env}
+          onChange={(e) => setEnv(e.target.value)}
+          placeholder={"API_KEY=secret\nDEBUG=1"}
+          disabled={add.isPending}
+        />
+      </Field>
+
+      {error && <div className={s.formError}>{error}</div>}
+    </McpDialogShell>
+  );
+}

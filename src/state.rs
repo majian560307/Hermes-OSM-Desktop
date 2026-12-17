@@ -1,0 +1,516 @@
+// Shared application state, passed to every Tauri command via tauri::State<AppState>.
+//
+// Replaces the module-level mutable globals in the Electron main process
+// (hermes-cn-ui-v1/apps/desktop/src/main/main.ts lines 48-52).
+//
+// All mutable fields live behind a Mutex. Contention is low because IPC calls
+// come from a single renderer and are mostly sequential.
+
+use std::process::Child;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::sync::Mutex;
+use tokio::sync::mpsc;
+use tokio::sync::Notify;
+
+use crate::process::port_lock::PortLock;
+
+/// Handle to the live Rust→runtime `/api/ws` relay (see commands/ws_proxy.rs).
+/// Holds only std/tokio types so this module stays decoupled from the WS crate.
+pub struct GatewayWsHandle {
+    /// Per-connection id; relay events are tagged with it so a stale relay from
+    /// a prior connection can't deliver into a freshly-opened socket's shim.
+    pub connection_id: String,
+    /// Outbound text frames pushed by `gateway_ws_send` → the writer task.
+    pub tx: mpsc::UnboundedSender<String>,
+    /// Set to stop the reader/writer tasks (checked at each loop iteration).
+    pub abort: Arc<AtomicBool>,
+    /// Wakes the reader/writer tasks so they observe `abort` promptly.
+    pub notify: Arc<Notify>,
+}
+
+/// Process-lifetime browser companion endpoint. The bearer token is distinct
+/// from the dashboard credential and is accepted only by the loopback server.
+#[derive(Clone)]
+pub struct BrowserCompanionHandle {
+    pub port: u16,
+    pub token: String,
+}
+
+/// Windows Job Object handle used to bind the dashboard process tree to the
+/// desktop lifecycle. On non-Windows this is a zero-sized placeholder so the
+/// DashboardHandle shape stays uniform across platforms.
+pub struct DashboardJobHandle {
+    #[cfg(windows)]
+    raw: windows_sys::Win32::Foundation::HANDLE,
+}
+
+impl DashboardJobHandle {
+    /// Take ownership of a valid Windows Job Object handle.
+    ///
+    /// # Safety
+    ///
+    /// `raw` must be a live Job Object handle owned by the caller, and it must
+    /// not be closed elsewhere after this wrapper is constructed.
+    #[cfg(windows)]
+    pub unsafe fn from_raw(raw: windows_sys::Win32::Foundation::HANDLE) -> Self {
+        Self { raw }
+    }
+}
+
+#[cfg(windows)]
+unsafe impl Send for DashboardJobHandle {}
+
+impl Drop for DashboardJobHandle {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        unsafe {
+            if !self.raw.is_null() {
+                let _ = windows_sys::Win32::Foundation::CloseHandle(self.raw);
+                self.raw = std::ptr::null_mut();
+            }
+        }
+    }
+}
+
+/// Handle to a running hermes dashboard subprocess.
+pub struct DashboardHandle {
+    /// Base URL of the dashboard API (e.g. "http://127.0.0.1:9120").
+    pub api_base_url: String,
+    /// Session token known by this desktop process for the dashboard.
+    pub session_token: Option<String>,
+    /// Whether we spawned this process (true) or attached to an existing one (false).
+    pub owns_process: bool,
+    /// Program used to spawn the dashboard when `owns_process` is true.
+    pub command_program: Option<String>,
+    /// Arguments passed to `command_program`.
+    pub command_args: Vec<String>,
+    /// Runtime-scoped gateway directory injected into the dashboard environment.
+    pub gateway_runtime_dir: Option<String>,
+    /// Runtime-scoped lock directory injected into the dashboard environment.
+    pub gateway_lock_dir: Option<String>,
+    /// Path to the desktop ownership marker, when the dashboard is managed or attached.
+    pub ownership_marker_path: Option<String>,
+    /// Diagnostic ownership state: owned, attached, orphan-cleaned, etc.
+    pub ownership_state: Option<String>,
+    /// Windows Job Object keeping the owned runtime process tree tied to this handle.
+    pub job_handle: Option<DashboardJobHandle>,
+    /// PID for an already-running desktop-owned dashboard that this process
+    /// adopted from a stale ownership marker. `child` is unavailable in that
+    /// case, but the PID still lets normal desktop shutdown clean the orphan.
+    pub attached_pid: Option<u32>,
+    /// The child process, if we own it.
+    pub child: Option<Child>,
+    /// Port locks held by this desktop instance for the dashboard API port and
+    /// its associated satellite ports. Released when the handle is dropped.
+    pub port_locks: Option<Vec<PortLock>>,
+}
+
+impl DashboardHandle {
+    /// Build a handle describing a remote Hermes Agent the desktop merely
+    /// attaches to. `owns_process` is false, so app shutdown and restart paths
+    /// never try to terminate or `/api/shutdown` the remote agent.
+    pub fn remote(api_base_url: String, session_token: String) -> Self {
+        Self::attached(api_base_url, Some(session_token), "remote")
+    }
+
+    /// Build a handle for a gated remote Hermes Agent authenticated by an
+    /// OAuth/cookie session (managed by `oauth_session`, not a token here).
+    pub fn remote_oauth(api_base_url: String) -> Self {
+        Self::attached(api_base_url, None, "remote-oauth")
+    }
+
+    /// Build a handle for a loopback Hermes Agent CLI dashboard that the
+    /// desktop attaches to but does not own.
+    pub fn local(api_base_url: String, session_token: Option<String>) -> Self {
+        Self::attached(api_base_url, session_token, "local")
+    }
+
+    fn attached(
+        api_base_url: String,
+        session_token: Option<String>,
+        ownership_state: &str,
+    ) -> Self {
+        Self {
+            api_base_url,
+            session_token,
+            owns_process: false,
+            command_program: None,
+            command_args: vec![],
+            gateway_runtime_dir: None,
+            gateway_lock_dir: None,
+            ownership_marker_path: None,
+            ownership_state: Some(ownership_state.to_string()),
+            job_handle: None,
+            attached_pid: None,
+            child: None,
+            port_locks: None,
+        }
+    }
+
+    /// Stop the dashboard process tree if we own it.
+    pub fn stop(&mut self) -> bool {
+        self.stop_with_token(None)
+    }
+
+    /// Stop the dashboard process tree if we own it, first trying the
+    /// dashboard's protected shutdown endpoint when a session token is known.
+    pub fn stop_with_token(&mut self, session_token: Option<&str>) -> bool {
+        if !self.owns_process {
+            self.child = None;
+            return true;
+        }
+        let fallback_pid = self
+            .child
+            .as_ref()
+            .map(|child| child.id())
+            .or(self.attached_pid);
+        let stopped = crate::process::dashboard::terminate_owned_dashboard_tree(
+            &self.api_base_url,
+            self.child.as_mut(),
+            fallback_pid,
+            session_token,
+        );
+        if !stopped {
+            self.ownership_state = Some("stop-failed".to_string());
+            return false;
+        }
+        self.child = None;
+        self.job_handle = None;
+        self.attached_pid = None;
+        self.owns_process = false;
+        crate::process::dashboard::remove_ownership_marker_path(
+            self.ownership_marker_path.as_deref(),
+        );
+        // Explicitly release port locks so another Hermes instance can claim
+        // the ports immediately instead of waiting for the handle to drop.
+        if let Some(locks) = self.port_locks.take() {
+            for lock in locks {
+                lock.release();
+            }
+        }
+        self.ownership_state = Some("stopped".to_string());
+        true
+    }
+}
+
+impl DashboardHandle {
+    /// App exit (and 停止内核, `runtime_manager::stop_managed_backend`): stop
+    /// the dashboard, then the gateways it left behind (v1.0 kernels run them
+    /// detached from our process tree, so the dashboard stop misses them). `stop_with_token` clears `owns_process`
+    /// once the dashboard is down, so ownership is read before stopping.
+    pub fn stop_for_app_exit(&mut self, session_token: Option<&str>, hermes_home: &str) -> bool {
+        let owned = self.owns_process;
+        let stopped = self.stop_with_token(session_token);
+        if owned {
+            // A dashboard on a named profile has the gateway run from the
+            // runtime's root (v1 kernels: one gateway serves every profile);
+            // this cleans up there too.
+            crate::gateway_watchdog::stop_app_gateways_for_exit(hermes_home);
+        }
+        stopped
+    }
+}
+
+impl Drop for DashboardHandle {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+/// Interior mutable state shared across all Tauri commands.
+pub struct AppStateInner {
+    pub api_base_url: String,
+    pub gateway_url: String,
+    pub hermes_home: String,
+    /// The root hermes-home (before profile sub-directory resolution).
+    pub hermes_home_base: String,
+    pub session_token: Option<String>,
+    pub current_profile: String,
+    pub dashboard_handle: Option<DashboardHandle>,
+    /// The live Rust→runtime `/api/ws` relay connection, when the webview is
+    /// on the relay socket path. `None` on webview-direct WS or before the
+    /// first relay connect.
+    pub gateway_ws: Option<GatewayWsHandle>,
+    /// Lazily started when the user chooses “在浏览器中打开社区桌面版”.
+    pub browser_companion: Option<BrowserCompanionHandle>,
+    /// Set while a managed-dashboard restart is in progress (profile switch or
+    /// YOLO toggle). Guards against two restarts racing on `dashboard_handle`.
+    pub dashboard_restart_in_flight: bool,
+    pub last_runtime_error: Option<String>,
+    /// Whether the *currently running* managed dashboard was launched with
+    /// YOLO mode (`HERMES_YOLO_MODE=1`). This is the effective runtime state,
+    /// which can briefly differ from the persisted preference between a toggle
+    /// and the runtime restart that applies it.
+    pub yolo_mode: bool,
+    /// Whether the desktop is running its own managed runtime, attached to a
+    /// loopback CLI dashboard, or attached to a remote Hermes Agent. Set
+    /// during bootstrap and by `apply_connection_config`; commands consult it
+    /// to decide ownership-only behavior (profile switch, YOLO, runtime
+    /// updates) and token refresh strategy.
+    pub connection_mode: crate::connection::ConnectionMode,
+    /// Live OAuth/cookie session for a gated remote gateway, when
+    /// `connection_mode == Remote` and the backend authenticates via OAuth.
+    /// `None` for token/local/managed. REST and WS both consult this to pick
+    /// the cookie-aware client and mint WS tickets.
+    pub oauth_session: Option<std::sync::Arc<crate::oauth_session::OauthSession>>,
+    /// Debounce marker for `connection-auth-expired` emits (a burst of 401s
+    /// must not storm the UI with re-login banners).
+    pub last_auth_expired_emit: Option<std::time::Instant>,
+    /// Set while the unified app update (backend + frontend, one version) is
+    /// in flight. Guards against two concurrent updates racing on the runtime
+    /// tree and the dashboard restart.
+    pub app_update_in_flight: bool,
+    /// Set while a Track B UI hot update (install/rollback) is in flight.
+    /// Guards against two threads extracting/activating UI packages at once.
+    pub ui_update_in_flight: bool,
+}
+
+/// A snapshot of how the currently-connected dashboard authenticates, taken
+/// once inside the state lock so each command can drop the guard before doing
+/// async I/O. Token variant carries the shared session token (loopback/local/
+/// remote-token); Oauth variant carries the shared cookie session.
+#[derive(Clone)]
+pub enum DashboardAuth {
+    Token(Option<String>),
+    Oauth(std::sync::Arc<crate::oauth_session::OauthSession>),
+}
+
+impl AppStateInner {
+    /// Snapshot the current auth strategy for use outside the lock.
+    pub fn dashboard_auth(&self) -> DashboardAuth {
+        match &self.oauth_session {
+            Some(session) => DashboardAuth::Oauth(session.clone()),
+            None => DashboardAuth::Token(self.session_token.clone()),
+        }
+    }
+}
+
+/// Thread-safe wrapper. Tauri manages this via `app.manage(AppState::new())`.
+pub struct AppState {
+    pub inner: Mutex<AppStateInner>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(AppStateInner {
+                api_base_url: String::new(),
+                gateway_url: String::new(),
+                hermes_home: String::new(),
+                hermes_home_base: String::new(),
+                session_token: None,
+                current_profile: "default".to_string(),
+                dashboard_handle: None,
+                gateway_ws: None,
+                browser_companion: None,
+                dashboard_restart_in_flight: false,
+                last_runtime_error: None,
+                yolo_mode: false,
+                connection_mode: crate::connection::ConnectionMode::Managed,
+                oauth_session: None,
+                last_auth_expired_emit: None,
+                app_update_in_flight: false,
+                ui_update_in_flight: false,
+            }),
+        }
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    use super::*;
+    #[cfg(unix)]
+    use serial_test::serial;
+    #[cfg(unix)]
+    use std::os::unix::process::CommandExt;
+
+    #[cfg(unix)]
+    fn owned_handle_without_process() -> DashboardHandle {
+        DashboardHandle {
+            api_base_url: "http://127.0.0.1:1".to_string(),
+            session_token: None,
+            owns_process: true,
+            command_program: None,
+            command_args: vec![],
+            gateway_runtime_dir: None,
+            gateway_lock_dir: None,
+            ownership_marker_path: None,
+            ownership_state: Some("owned".to_string()),
+            job_handle: None,
+            attached_pid: None,
+            child: None,
+            port_locks: None,
+        }
+    }
+
+    /// Regression: the exit path checked `owns_process` after the dashboard
+    /// stop had already cleared it, so a sessions-only gateway outlived the
+    /// app on v1.0 kernels.
+    #[cfg(unix)]
+    #[test]
+    #[serial]
+    fn app_exit_stops_a_sessions_only_gateway_after_the_dashboard() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let home = dir.path().join("hermes-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HERMES_DESKTOP_RUNTIME_ROOT", dir.path());
+
+        let mut gateway = std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 30; true", "--sessions-only"])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = gateway.id();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::fs::write(
+            home.join("gateway.pid"),
+            serde_json::json!({"pid": pid, "kind": "hermes-gateway",
+                "argv": ["hermes", "gateway", "run", "--sessions-only"]})
+            .to_string(),
+        )
+        .unwrap();
+
+        let mut handle = owned_handle_without_process();
+        handle.stop_for_app_exit(None, home.to_str().unwrap());
+
+        let mut exited = false;
+        for _ in 0..50 {
+            if gateway.try_wait().unwrap().is_some() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        unsafe { libc::killpg(pid as i32, libc::SIGKILL) };
+        let _ = gateway.wait();
+        std::env::remove_var("HERMES_DESKTOP_RUNTIME_ROOT");
+        assert!(
+            exited,
+            "the sessions-only gateway should be stopped on app exit"
+        );
+        assert!(!handle.owns_process);
+    }
+
+    /// Spawn a stand-in `gateway run --idle-exit` (what the kernel starts when
+    /// a scheduled task fires with no gateway), record it in `gateway.pid`,
+    /// exit the app, and report whether it was stopped.
+    #[cfg(unix)]
+    /// `dashboard_profile`: the app runs a named profile, so the dashboard's
+    /// home is `profiles/<name>` while the gateway runs from the root.
+    fn app_exit_stops_on_demand_gateway(
+        env: &[(&str, &str)],
+        home_override: Option<&str>,
+        dashboard_profile: Option<&str>,
+    ) -> bool {
+        let dir = tempfile::TempDir::new().unwrap();
+        let home = dir.path().join("hermes-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HERMES_DESKTOP_RUNTIME_ROOT", dir.path());
+
+        let mut command = std::process::Command::new("/bin/sh");
+        command
+            .args([
+                "-c",
+                "sleep 30; true",
+                "gateway",
+                "run",
+                "--quiet",
+                "--idle-exit",
+            ])
+            .env(
+                "HERMES_HOME",
+                home_override
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or(home.clone()),
+            )
+            .env_remove("HERMES_DESKTOP_MANAGED")
+            .process_group(0);
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let mut gateway = command.spawn().unwrap();
+        let pid = gateway.id();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::fs::write(
+            home.join("gateway.pid"),
+            serde_json::json!({"pid": pid, "kind": "hermes-gateway",
+                "argv": ["hermes", "gateway", "run", "--quiet", "--idle-exit"]})
+            .to_string(),
+        )
+        .unwrap();
+
+        let dashboard_home = match dashboard_profile {
+            Some(name) => home.join("profiles").join(name),
+            None => home.clone(),
+        };
+        std::fs::create_dir_all(&dashboard_home).unwrap();
+        let mut handle = owned_handle_without_process();
+        handle.stop_for_app_exit(None, dashboard_home.to_str().unwrap());
+
+        let mut exited = false;
+        for _ in 0..30 {
+            if gateway.try_wait().unwrap().is_some() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        unsafe { libc::killpg(pid as i32, libc::SIGKILL) };
+        let _ = gateway.wait();
+        std::env::remove_var("HERMES_DESKTOP_RUNTIME_ROOT");
+        exited
+    }
+
+    /// Regression (1.0): a gateway a scheduled task started outlived the app
+    /// on macOS and kept running scheduled tasks.
+    #[cfg(unix)]
+    #[test]
+    #[serial]
+    fn app_exit_stops_a_gateway_a_scheduled_task_started() {
+        assert!(app_exit_stops_on_demand_gateway(
+            &[("HERMES_DESKTOP_MANAGED", "1")],
+            None,
+            None
+        ));
+    }
+
+    /// The app runs a named profile: the gateway runs from the root (v1
+    /// kernels refuse one of a named profile's own) and is stopped on exit too.
+    #[cfg(unix)]
+    #[test]
+    #[serial]
+    fn app_exit_stops_the_root_gateway_of_a_named_profile_app() {
+        assert!(app_exit_stops_on_demand_gateway(
+            &[("HERMES_DESKTOP_MANAGED", "1")],
+            None,
+            Some("alice")
+        ));
+    }
+
+    /// A gateway the user runs outside the app is left alone, even when
+    /// `gateway.pid` names it.
+    #[cfg(unix)]
+    #[test]
+    #[serial]
+    fn app_exit_leaves_a_gateway_it_did_not_start() {
+        assert!(!app_exit_stops_on_demand_gateway(&[], None, None));
+        assert!(!app_exit_stops_on_demand_gateway(
+            &[("HERMES_DESKTOP_MANAGED", "1")],
+            Some("/somewhere/else/hermes-home"),
+            None,
+        ));
+        assert!(!app_exit_stops_on_demand_gateway(
+            &[("HERMES_DESKTOP_MANAGED", "1")],
+            Some("/somewhere/else/hermes-home"),
+            Some("alice"),
+        ));
+    }
+}

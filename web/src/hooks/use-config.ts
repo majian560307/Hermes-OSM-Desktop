@@ -1,0 +1,82 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { fetchJSON, putJSON } from "@/lib/transport";
+import { refreshModelOptions } from "@/lib/model-options-cache";
+import { useActiveProfileName } from "@/hooks/use-profiles";
+import { runtime } from "@/lib/runtime";
+import { withProfileQuery } from "@/lib/session-profile";
+import {
+  ConfigResponse,
+  ConfigSchemaResponse,
+  ConfigUpdateRequest,
+  ModelInfo,
+  MutationOkResponse,
+} from "@hermes/protocol";
+
+export function buildConfigUpdateRequest(config: Record<string, any>): ConfigUpdateRequest {
+  return ConfigUpdateRequest.parse({ config });
+}
+
+/** `profileOverride` 读别的档案的配置（新对话发给别的档案时用）；不传是当前档案，和以前一样。 */
+export function useConfig(enabled = true, profileOverride?: string | null) {
+  const active = useActiveProfileName();
+  const profile = profileOverride?.trim() || active;
+  return useQuery<Record<string, any>>({
+    queryKey: ["config", profile],
+    queryFn: ({ signal }) => fetchJSON(withProfileQuery("/api/config", profile), { signal }, ConfigResponse),
+    enabled: enabled && runtime.isBackendReady(),
+    // Config changes only via saves (which invalidate this query), so avoid the
+    // focus-refetch storm that re-hits the Models page's backing endpoints.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useConfigDefaults() {
+  // 内核的 DEFAULT_CONFIG，与 profile 无关。设置页用它标“默认”，不在前端写死。
+  return useQuery<Record<string, unknown>>({
+    queryKey: ["config-defaults"],
+    queryFn: ({ signal }) => fetchJSON<Record<string, unknown>>("/api/config/defaults", { signal }),
+    enabled: runtime.isBackendReady(),
+    staleTime: 5 * 60_000,
+    retry: 1,
+  });
+}
+
+export function useConfigSchema() {
+  // schema 是上游 hermes-agent 代码里的 dataclass，与具体 profile 无关
+  return useQuery<ConfigSchemaResponse>({
+    queryKey: ["config-schema"],
+    queryFn: ({ signal }) => fetchJSON("/api/config/schema", { signal }, ConfigSchemaResponse),
+    enabled: runtime.isBackendReady(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useModelInfo(profileOverride?: string | null) {
+  const active = useActiveProfileName();
+  const profile = profileOverride?.trim() || active;
+  return useQuery<ModelInfo>({
+    queryKey: ["model-info", profile],
+    queryFn: ({ signal }) => fetchJSON(withProfileQuery("/api/model/info", profile), { signal }, ModelInfo),
+    enabled: runtime.isBackendReady(),
+    // Model metadata changes via config saves (which invalidate this) or an
+    // explicit model switch (via CLI or WS event); poll every 15s so the UI
+    // catches CLI switches even if the WebSocket event is missed.
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useSaveConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (config: Record<string, any>) =>
+      putJSON("/api/config", buildConfigUpdateRequest(config), MutationOkResponse),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["config"] });
+      qc.invalidateQueries({ queryKey: ["model-info"] });
+      // 服务商已变更，工作台须重新请求模型清单。
+      void refreshModelOptions(qc);
+    },
+  });
+}

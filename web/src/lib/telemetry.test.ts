@@ -1,0 +1,388 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createStore } from "jotai";
+import { hydratePersistedUiAtoms, telemetryEnabledAtom } from "@/stores/ui";
+import { fetchExternalJSON } from "./transport";
+import {
+  buildTokenUsageTelemetryPayload,
+  buildTelemetryPayload,
+  isPingDue,
+  PING_INTERVAL_MS,
+  reportPromoClick,
+  sendTelemetryPingIfDue,
+  sendTokenUsageTelemetryIfDue,
+  TELEMETRY_ENABLED_KEY,
+  TOKEN_USAGE_LAST_REPORTED_KEY,
+  TELEMETRY_SCHEMA_VERSION,
+  clearTelemetryLocalState,
+  telemetryMonth,
+} from "./telemetry";
+
+const TURN = { scope: "delta" };
+import {
+  getUiTurnStatsWindow,
+  readUiValue,
+  writeUiValue,
+  __resetUiStoreForTests,
+  type UiTurnStats,
+} from "./ui-store";
+
+vi.mock("./transport", () => ({
+  fetchExternalJSON: vi.fn(),
+}));
+
+vi.mock("./ui-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./ui-store")>();
+  return {
+    ...actual,
+    getUiTurnStatsWindow: vi.fn(),
+  };
+});
+
+const mockedFetch = vi.mocked(fetchExternalJSON);
+const mockedGetTurnStatsWindow = vi.mocked(getUiTurnStatsWindow);
+
+beforeEach(() => {
+  __resetUiStoreForTests({});
+  mockedFetch.mockReset();
+  mockedFetch.mockResolvedValue(null);
+  mockedGetTurnStatsWindow.mockReset();
+  mockedGetTurnStatsWindow.mockResolvedValue([]);
+});
+
+describe("isPingDue", () => {
+  it("treats missing or malformed timestamps as due", () => {
+    expect(isPingDue(0, 1000)).toBe(true);
+    expect(isPingDue(undefined, 1000)).toBe(true);
+    expect(isPingDue("not-a-number", 1000)).toBe(true);
+  });
+
+  it("respects the 24h interval", () => {
+    const last = 1_000_000;
+    expect(isPingDue(last, last + PING_INTERVAL_MS - 1)).toBe(false);
+    expect(isPingDue(last, last + PING_INTERVAL_MS)).toBe(true);
+  });
+});
+
+describe("sendTelemetryPingIfDue", () => {
+  it("sends an anonymous ping and records the timestamp", async () => {
+    const sent = await sendTelemetryPingIfDue(5_000_000);
+    expect(sent).toBe(true);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockedFetch.mock.calls[0]!;
+    expect(url).toMatch(/\/api\/telemetry$/);
+    const payload = JSON.parse(String(init?.body));
+    expect(payload).toMatchObject({ event: "ping" });
+    expect(payload.device_id).toBeTruthy();
+    expect(payload.app_version).toBeTruthy();
+    // 同一周期内不重复发送
+    const again = await sendTelemetryPingIfDue(5_000_000 + 60_000);
+    expect(again).toBe(false);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing when the user turned telemetry off", async () => {
+    writeUiValue(TELEMETRY_ENABLED_KEY, false);
+    expect(await sendTelemetryPingIfDue()).toBe(false);
+    expect(mockedFetch).not.toHaveBeenCalled();
+  });
+
+  it("rotates the statistics id every calendar month and drops the legacy device id", async () => {
+    writeUiValue("hermes.telemetry-device-id", "legacy-forever-id");
+    const dec1 = Date.UTC(2026, 11, 1, 12);
+    const dec20 = Date.UTC(2026, 11, 20, 12);
+    const jan2 = Date.UTC(2027, 0, 2, 12);
+    await sendTelemetryPingIfDue(dec1);
+    await sendTelemetryPingIfDue(dec20);
+    await sendTelemetryPingIfDue(jan2);
+    const ids = mockedFetch.mock.calls.map((call) => JSON.parse(String(call[1]?.body)).device_id);
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[2]).not.toBe(ids[0]);
+    expect(ids).not.toContain("legacy-forever-id");
+    expect(readUiValue("hermes.telemetry-device-id", null)).toBeNull();
+    expect(telemetryMonth(dec1)).toBe("2026-12");
+  });
+
+  it("clears the statistics id when telemetry is turned off", async () => {
+    await sendTelemetryPingIfDue(Date.UTC(2026, 11, 1));
+    clearTelemetryLocalState();
+    await sendTelemetryPingIfDue(Date.UTC(2026, 11, 3));
+    const ids = mockedFetch.mock.calls.map((call) => JSON.parse(String(call[1]?.body)).device_id);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+});
+
+describe("reportPromoClick", () => {
+  it("sends a promo_click event carrying the provider id", () => {
+    reportPromoClick("packycode");
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(mockedFetch.mock.calls[0]![1]?.body));
+    expect(payload).toMatchObject({ event: "promo_click", provider_id: "packycode" });
+  });
+
+  it("is gated by the telemetry toggle", () => {
+    writeUiValue(TELEMETRY_ENABLED_KEY, false);
+    reportPromoClick("packycode");
+    expect(mockedFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("buildTelemetryPayload", () => {
+  it("never includes fields beyond the documented allowlist", () => {
+    const payload = buildTelemetryPayload("ping", "device-1");
+    expect(Object.keys(payload).sort()).toEqual([
+      "app_version",
+      "catalog_version",
+      "device_id",
+      "event",
+      "locale",
+      "os",
+      "schema_version",
+    ]);
+    expect(payload.schema_version).toBe(TELEMETRY_SCHEMA_VERSION);
+  });
+
+  it("masks custom provider names in promo clicks", () => {
+    expect(buildTelemetryPayload("promo_click", "d", "custom:my-home-relay").provider_id).toBe("custom");
+    expect(buildTelemetryPayload("promo_click", "d", "packycode").provider_id).toBe("packycode");
+  });
+});
+
+describe("buildTokenUsageTelemetryPayload", () => {
+  it("aggregates token usage by model without carrying session metadata", () => {
+    const rows: UiTurnStats[] = [
+      {
+        id: "row-1",
+        sessionId: "session-secret-1",
+        model: "gpt-5",
+        provider: "openai",
+        tokensInput: 10,
+        tokensOutput: 5,
+        tokensTotal: 15,
+        cacheRead: 2,
+        cacheWrite: 1,
+        reasoningTokens: 3,
+        apiCalls: 1,
+        metadata: { persistedId: "message-secret", profile: "research", content: "prompt text", turnUsage: TURN },
+      },
+      {
+        id: "row-2",
+        sessionId: "session-secret-2",
+        model: "gpt-5",
+        provider: "openai",
+        tokensInput: 4,
+        tokensOutput: 6,
+        tokensTotal: 10,
+        apiCalls: 2,
+        metadata: { turnUsage: TURN },
+      },
+      {
+        id: "row-3",
+        sessionId: "session-secret-3",
+        model: "anthropic/claude-sonnet-4",
+        tokensInput: 8,
+        tokensTotal: 12,
+        cacheRead: 1,
+        metadata: { turnUsage: TURN },
+      },
+    ];
+
+    const payload = buildTokenUsageTelemetryPayload(rows, {
+      deviceId: "device-1",
+      periodStartMs: 1_000,
+      periodEndMs: 2_000,
+    });
+
+    expect(payload).toMatchObject({
+      event: "token_usage_daily",
+      device_id: "device-1",
+      period_start_ms: 1_000,
+      period_end_ms: 2_000,
+      totals: {
+        input_tokens: 22,
+        output_tokens: 15,
+        total_tokens: 37,
+        cache_read_tokens: 3,
+        cache_write_tokens: 1,
+        reasoning_tokens: 3,
+        api_calls: 3,
+        turns: 3,
+        failed_turns: 0,
+      },
+    });
+    expect(payload?.models).toEqual([
+      expect.objectContaining({
+        provider: "openai",
+        model: "gpt-5",
+        input_tokens: 14,
+        output_tokens: 11,
+        total_tokens: 25,
+        turns: 2,
+      }),
+      expect.objectContaining({
+        provider: "unknown",
+        model: "claude-sonnet-4",
+        input_tokens: 8,
+        output_tokens: 4,
+        total_tokens: 12,
+        turns: 1,
+      }),
+    ]);
+    expect(Object.keys(payload ?? {}).sort()).toEqual([
+      "app_version",
+      "catalog_version",
+      "device_id",
+      "event",
+      "locale",
+      "models",
+      "os",
+      "period_end_ms",
+      "period_start_ms",
+      "schema_version",
+      "totals",
+    ]);
+    expect(Object.keys(payload?.totals ?? {}).sort()).toEqual([
+      "api_calls",
+      "cache_read_tokens",
+      "cache_write_tokens",
+      "failed_turns",
+      "input_tokens",
+      "output_tokens",
+      "reasoning_tokens",
+      "total_tokens",
+      "turns",
+    ]);
+    expect(Object.keys(payload?.models[0] ?? {}).sort()).toEqual([
+      "api_calls",
+      "cache_read_tokens",
+      "cache_write_tokens",
+      "failed_turns",
+      "input_tokens",
+      "model",
+      "output_tokens",
+      "provider",
+      "reasoning_tokens",
+      "total_tokens",
+      "turns",
+    ]);
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain("session-secret");
+    expect(serialized).not.toContain("message-secret");
+    expect(serialized).not.toContain("prompt text");
+    expect(serialized).not.toContain("research");
+  });
+
+  it("skips rows recorded before per-turn usage (session-cumulative tokens)", () => {
+    expect(buildTokenUsageTelemetryPayload([
+      { id: "row-1", sessionId: "s1", model: "gpt-5", tokensTotal: 99_999_999 },
+    ], {
+      deviceId: "device-1",
+      periodStartMs: 1_000,
+      periodEndMs: 2_000,
+    })).toBeNull();
+  });
+});
+
+describe("sendTokenUsageTelemetryIfDue", () => {
+  it("does not read or send token usage when telemetry is disabled", async () => {
+    writeUiValue(TELEMETRY_ENABLED_KEY, false);
+    expect(await sendTokenUsageTelemetryIfDue(5_000_000)).toBe(false);
+    expect(mockedGetTurnStatsWindow).not.toHaveBeenCalled();
+    expect(mockedFetch).not.toHaveBeenCalled();
+  });
+
+  it("sends daily token usage and records the successful report timestamp", async () => {
+    const now = PING_INTERVAL_MS + 5_000_000;
+    mockedGetTurnStatsWindow.mockResolvedValue([
+      {
+        id: "row-1",
+        sessionId: "s1",
+        model: "gpt-5",
+        provider: "openai",
+        tokensInput: 10,
+        tokensOutput: 5,
+        tokensTotal: 15,
+        apiCalls: 1,
+        metadata: { turnUsage: TURN },
+      },
+    ]);
+
+    const sent = await sendTokenUsageTelemetryIfDue(now);
+    expect(sent).toBe(true);
+    expect(mockedGetTurnStatsWindow).toHaveBeenCalledWith({ sinceMs: 5_000_000, limit: 20_000 });
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(mockedFetch.mock.calls[0]![1]?.body));
+    expect(payload).toMatchObject({
+      event: "token_usage_daily",
+      totals: { input_tokens: 10, output_tokens: 5, total_tokens: 15, api_calls: 1, turns: 1 },
+      models: [{ provider: "openai", model: "gpt-5", total_tokens: 15 }],
+    });
+    expect(readUiValue(TOKEN_USAGE_LAST_REPORTED_KEY, 0)).toBe(now);
+
+    expect(await sendTokenUsageTelemetryIfDue(now + 60_000)).toBe(false);
+    expect(mockedGetTurnStatsWindow).toHaveBeenCalledTimes(1);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send a payload when no row carries per-turn usage", async () => {
+    mockedGetTurnStatsWindow.mockResolvedValue([
+      { id: "row-1", sessionId: "s1", model: "gpt-5", tokensTotal: 0 },
+    ]);
+
+    expect(await sendTokenUsageTelemetryIfDue(5_000_000)).toBe(false);
+    expect(mockedGetTurnStatsWindow).toHaveBeenCalledTimes(1);
+    expect(mockedFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("buildTokenUsageTelemetryPayload (schema 2)", () => {
+  it("counts failed turns, masks custom providers and unknown model names", () => {
+    const payload = buildTokenUsageTelemetryPayload([
+      { id: "a", sessionId: "s", model: "[官转]Claude-Sonnet-4-5-20250929", provider: "custom:my-relay", tokensTotal: 10, status: "complete", metadata: { turnUsage: TURN } },
+      { id: "b", sessionId: "s", model: "my-private-finetune", provider: "custom:my-relay", tokensTotal: 0, status: "error", metadata: { turnUsage: TURN } },
+      { id: "a", sessionId: "s", model: "duplicate row", tokensTotal: 10, metadata: { turnUsage: TURN } },
+    ], { deviceId: "d", periodStartMs: 0, periodEndMs: 1 });
+    expect(payload?.totals).toMatchObject({ turns: 2, failed_turns: 1, total_tokens: 10 });
+    expect(payload?.models).toEqual(expect.arrayContaining([
+      expect.objectContaining({ provider: "custom", model: "claude-sonnet-4-5", turns: 1 }),
+      expect.objectContaining({ provider: "custom", model: "other", failed_turns: 1 }),
+    ]));
+    expect(JSON.stringify(payload)).not.toContain("my-relay");
+    expect(JSON.stringify(payload)).not.toContain("finetune");
+  });
+});
+
+describe("settings toggle", () => {
+  it("stops every upload once the user turns usage statistics off in settings", async () => {
+    const store = createStore();
+    store.set(telemetryEnabledAtom, false);
+    expect(readUiValue(TELEMETRY_ENABLED_KEY, true)).toBe(false);
+
+    const now = Date.UTC(2026, 11, 13, 12);
+    await sendTelemetryPingIfDue(now);
+    await sendTokenUsageTelemetryIfDue(now);
+    reportPromoClick("deepseek");
+
+    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(mockedGetTurnStatsWindow).not.toHaveBeenCalled();
+  });
+
+  it("keeps statistics off for users who unticked the old first-run banner", async () => {
+    // 旧版横幅取消勾选时写的就是同一个 key；横幅本身的 dismissed 标记留在库里也无影响。
+    __resetUiStoreForTests({
+      [TELEMETRY_ENABLED_KEY]: false,
+      "hermes.telemetry-notice-dismissed": true,
+    });
+    const store = createStore();
+    hydratePersistedUiAtoms(store);
+    expect(store.get(telemetryEnabledAtom)).toBe(false);
+
+    await sendTelemetryPingIfDue(Date.UTC(2026, 11, 13, 12));
+    expect(mockedFetch).not.toHaveBeenCalled();
+  });
+
+  it("is on by default for new installs", () => {
+    const store = createStore();
+    hydratePersistedUiAtoms(store);
+    expect(store.get(telemetryEnabledAtom)).toBe(true);
+  });
+});

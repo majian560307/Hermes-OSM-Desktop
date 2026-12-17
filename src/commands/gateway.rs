@@ -1,0 +1,181 @@
+use serde::Serialize;
+use tauri::State;
+
+use crate::error::AppError;
+use crate::process::dashboard::{build_gateway_url, fetch_session_token};
+use crate::state::AppState;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeConfig {
+    pub api_base_url: String,
+    pub gateway_url: String,
+    pub session_token: Option<String>,
+    /// Installed managed-runtime kernel version used by the initial renderer
+    /// compatibility gate. External connections have no local kernel contract.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kernel_version: Option<String>,
+    pub current_profile: String,
+    /// "managed", "local" or "remote".
+    pub connection_mode: String,
+    /// Whether REST/Gateway requests can currently reach a configured backend.
+    pub backend_ready: bool,
+    pub guide_state: String,
+    pub managed_runtime_desired_state: String,
+    pub managed_runtime_lifecycle_state: String,
+    /// Running as the portable (unzip-and-run) distribution — the desktop
+    /// update dialog switches to "download the zip and re-extract" guidance.
+    pub portable: bool,
+}
+
+/// What the gateway watchdog is doing, for the group list's "群聊服务启动中".
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedGatewayStatus {
+    pub phase: crate::gateway_watchdog::Phase,
+}
+
+#[tauri::command]
+pub fn managed_gateway_status(
+    state: State<'_, AppState>,
+) -> Result<ManagedGatewayStatus, AppError> {
+    let managed = state.inner.lock()?.connection_mode == crate::connection::ConnectionMode::Managed;
+    Ok(ManagedGatewayStatus {
+        phase: if managed {
+            crate::gateway_watchdog::phase()
+        } else {
+            crate::gateway_watchdog::Phase::Off
+        },
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartManagedGatewayResult {
+    /// `false`: nothing done. The dashboard can start the gateway itself (the
+    /// app runs on the default profile, or on a kernel it does not manage);
+    /// use its restart action (`POST /api/gateway/restart`).
+    pub handled: bool,
+}
+
+/// The group list's "启动群聊服务". On a named profile the dashboard's restart
+/// action is refused (v1.0 kernels run the gateway from the root only), so
+/// the app starts it the way the watchdog does, and unparks the profile if
+/// `gateway stop` parked it. Errors are for the user.
+#[tauri::command]
+pub async fn start_managed_gateway(
+    state: State<'_, AppState>,
+) -> Result<StartManagedGatewayResult, AppError> {
+    let (managed, hermes_home) = {
+        let inner = state.inner.lock()?;
+        (
+            inner.connection_mode == crate::connection::ConnectionMode::Managed,
+            inner.hermes_home.clone(),
+        )
+    };
+    let root = crate::gateway_watchdog::gateway_home();
+    if !managed || !crate::gateway_watchdog::is_named_profile_home(&hermes_home, &root) {
+        return Ok(StartManagedGatewayResult { handled: false });
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::gateway_watchdog::start_for_named_profile(&hermes_home)
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("没能启动群聊服务：{e}")))?
+    .map_err(AppError::Internal)?;
+    Ok(StartManagedGatewayResult { handled: true })
+}
+
+#[tauri::command]
+pub fn get_runtime_config(state: State<'_, AppState>) -> Result<RuntimeConfig, AppError> {
+    let inner = state.inner.lock()?;
+    let control = crate::desktop_control::read();
+    let current_runtime = crate::process::runtime::read_current_record();
+    let installed = current_runtime.is_some();
+    let kernel_version = if inner.connection_mode == crate::connection::ConnectionMode::Managed {
+        current_runtime
+            .as_ref()
+            .map(|record| record.kernel_version.clone())
+    } else {
+        None
+    };
+    let managed_running = inner.connection_mode == crate::connection::ConnectionMode::Managed
+        && inner
+            .dashboard_handle
+            .as_ref()
+            .is_some_and(|handle| handle.owns_process);
+    let lifecycle =
+        crate::desktop_control::managed_runtime_lifecycle_state(installed, managed_running);
+    Ok(RuntimeConfig {
+        api_base_url: inner.api_base_url.clone(),
+        gateway_url: inner.gateway_url.clone(),
+        session_token: inner.session_token.clone(),
+        kernel_version,
+        current_profile: inner.current_profile.clone(),
+        connection_mode: inner.connection_mode.as_str().to_string(),
+        backend_ready: inner.dashboard_handle.is_some() && !inner.api_base_url.trim().is_empty(),
+        guide_state: control.guide_state.as_str().to_string(),
+        managed_runtime_desired_state: control.managed_runtime_desired_state.as_str().to_string(),
+        managed_runtime_lifecycle_state: lifecycle.to_string(),
+        portable: crate::process::runtime::portable_mode_active(),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshGatewayResult {
+    pub gateway_url: String,
+    pub session_token: Option<String>,
+}
+
+#[tauri::command]
+pub async fn refresh_gateway_url(
+    state: State<'_, AppState>,
+) -> Result<RefreshGatewayResult, AppError> {
+    let (api_base_url, current_token, mode) = {
+        let inner = state.inner.lock()?;
+        (
+            inner.api_base_url.clone(),
+            inner.session_token.clone(),
+            inner.connection_mode,
+        )
+    };
+
+    // Remote tokens are static (Settings or env), never rotated by a local
+    // dashboard restart — return the current connection unchanged instead of
+    // scraping the remote's HTML for a token it doesn't embed.
+    if mode == crate::connection::ConnectionMode::Remote {
+        let inner = state.inner.lock()?;
+        return Ok(RefreshGatewayResult {
+            gateway_url: inner.gateway_url.clone(),
+            session_token: inner.session_token.clone(),
+        });
+    }
+
+    let env_token = std::env::var("HERMES_DESKTOP_SESSION_TOKEN")
+        .ok()
+        .or_else(|| std::env::var("HERMES_DASHBOARD_SESSION_TOKEN").ok());
+    // Dashboard session tokens are process-local and rotate on every restart.
+    // A refresh that races the dashboard coming back up (e.g. right after a
+    // runtime update) sees `fetch_session_token` fail and return None. Treat
+    // that as "token unchanged" and keep the token we already have rather than
+    // clobbering a valid token with None — otherwise every subsequent proxied
+    // request drops its Authorization header and 401s until the next restart.
+    let fresh_token = match env_token {
+        Some(t) => Some(t),
+        None => fetch_session_token(&api_base_url).await.or(current_token),
+    };
+
+    let fresh_url = build_gateway_url(&api_base_url, fresh_token.as_deref());
+
+    {
+        let mut inner = state.inner.lock()?;
+        inner.gateway_url = fresh_url.clone();
+        inner.session_token = fresh_token.clone();
+    }
+
+    Ok(RefreshGatewayResult {
+        gateway_url: fresh_url,
+        session_token: fresh_token,
+    })
+}

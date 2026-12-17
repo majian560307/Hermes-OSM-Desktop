@@ -1,0 +1,26 @@
+import { expect, test } from "@playwright/test";
+
+const SKILL_NAME = "e2e-agent-skill";
+
+test("connected Core agent skill appears under My Skills and loads its markdown", async ({ page }) => {
+  await page.goto("/skills");
+
+  const mySkillsTab = page.getByRole("tab", { name: /我的技能/ });
+  await expect(mySkillsTab).toBeVisible();
+  await mySkillsTab.click();
+
+  await page.getByPlaceholder("搜索我的技能…").fill(SKILL_NAME);
+  const skillRow = page.locator('[role="button"]').filter({ hasText: SKILL_NAME }).first();
+  await expect(skillRow).toBeVisible();
+  await skillRow.click();
+
+  await expect(page.getByText("用户自建", { exact: true })).toBeVisible();
+  await expect(page.getByText("E2E connected-Core markdown marker.")).toBeVisible();
+  // The provenance path is rendered with the platform's separator (\\ on
+  // Windows, / elsewhere), so accept both.
+  await expect(page.getByText(/e2e-agent-skill[/\\]SKILL\.md/).first()).toBeVisible();
+
+  await page.getByRole("tab", { name: /内置技能/ }).click();
+  await page.getByPlaceholder("搜索技能名称或描述…").fill(SKILL_NAME);
+  await expect(page.getByText("没有匹配的技能。", { exact: true })).toBeVisible();
+});
