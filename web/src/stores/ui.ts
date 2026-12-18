@@ -3,7 +3,7 @@ import { sessionStorageKey } from "@/lib/connection-scope";
 import type { ComposerSubmitShortcut } from "@/lib/composer-submit-shortcut";
 import { readUiValue, removeUiValue, subscribeUiStore, writeUiValue } from "@/lib/ui-store";
 import { clearTelemetryLocalState } from "@/lib/telemetry";
-import hermesDefaultAvatar from "@/assets/hermes-default-avatar.png";
+import hermesDefaultAvatar from "@/assets/osm-emblem.png";
 import { normalizeCronSeen, type CronSeenMap } from "@/lib/cron-results";
 
 function persistedUiBaseAtom<T>(read: () => T) {
