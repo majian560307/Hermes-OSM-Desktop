@@ -269,6 +269,13 @@
   --amber: #d4af37;
   --moss: #9abf77;
   --rust: #d05c4f;
+  /* OSM 外壳：圆角几何（蓝白主题保持素方角） */
+  --h-radius-xs: 4px;
+  --h-radius-sm: 7px;
+  --h-radius-md: 9px;
+  --h-radius-lg: 12px;
+  --h-radius-xl: 16px;
+  --h-radius-pill: 999px;
 }
 
 [data-theme="blue-white"] {

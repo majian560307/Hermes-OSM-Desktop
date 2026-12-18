@@ -1,35 +1,35 @@
 import { useEffect, type MouseEvent } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import { Moon, Search, Sun } from "lucide-react";
-import { useTheme } from "@hermes/shared-ui";
+import { useAtom } from "jotai";
+import { useLocation } from "react-router-dom";
+import { PanelLeft, PanelRight, Search } from "lucide-react";
 import { useCommandPalette } from "@/components/command-palette";
-import { ProfileSelector } from "@/components/sidebar/profile-selector";
 import { CommunityMark } from "@/components/brand/community-mark";
+import { appSidebarVisibleAtom } from "@/stores/ui";
 import { DESKTOP_VERSION, versionLabel } from "@/lib/build-info";
 import { openExternalUrl } from "@/lib/external-links";
 import { useActiveProfileName } from "@/hooks/use-profiles";
-import { TOP_TABS, rememberTopTabPath, topTabDestination } from "./use-active-top-tab";
+import { rememberTopTabPath } from "./use-active-top-tab";
 import s from "./app-top-bar.module.css";
 
 const DESKTOP_VERSION_PARAM = versionLabel(DESKTOP_VERSION);
 const BRAND_URL = `https://osmaigc.com?source=osm_desktop&version=${encodeURIComponent(DESKTOP_VERSION_PARAM)}`;
+
 export function AppTopBar() {
-  const navigate = useNavigate();
   const location = useLocation();
   const activeProfile = useActiveProfileName();
   useEffect(() => {
     rememberTopTabPath(activeProfile, `${location.pathname}${location.search}`);
   }, [activeProfile, location.pathname, location.search]);
-  const { config: themeConfig, update: updateTheme } = useTheme();
   const { openCommandPalette } = useCommandPalette();
-  const isDarkTheme = ["dark", "dark-modern", "dracula", "catppuccin-mocha", "black-gold"].includes(themeConfig.theme);
-  const nextTheme = isDarkTheme ? "blue-white" : "black-gold";
-  const ThemeIcon =
-    isDarkTheme ? Sun : Moon;
-  const themeToggleLabel = `切换到${isDarkTheme ? "浅色" : "深色"}模式`;
+  const [sidebarVisible, setSidebarVisible] = useAtom(appSidebarVisibleAtom);
+  const sessionRoute = /^\/tasks\/[^/]+/.test(location.pathname);
   const openBrandSite = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
     void openExternalUrl(BRAND_URL);
+  };
+  const toggleCanvas = () => {
+    if (!sessionRoute) return;
+    window.dispatchEvent(new CustomEvent("hermes:toggle-preview"));
   };
 
   return (
@@ -44,58 +44,47 @@ export function AppTopBar() {
         onClick={openBrandSite}
         data-no-drag
       >
-        <CommunityMark className={s.brandMark} width={32} />
-        <span className={s.brandText}>
-          <span className={s.wordmark}>OSM社区版Hermes</span>
-          <span className={s.brandMeta}>
-            <span className={s.edition}>开源元宇宙社区</span>
-            <span className={s.metaDot} aria-hidden="true">·</span>
-            <span className={s.site}>osmaigc.com</span>
-          </span>
-        </span>
+        <CommunityMark className={s.brandMark} width={22} />
+        <span className={s.wordmark}>OSM Hermes</span>
+        <span className={s.edition}>社区版</span>
       </a>
 
-      <nav className={s.nav} aria-label="主导航">
-        {TOP_TABS.map((tab) => (
-          <a
-            key={tab.id}
-            href={tab.href}
-            className={s.navLink}
-            data-active={tab.matches(location.pathname) ? "true" : undefined}
-            onClick={(e) => {
-              e.preventDefault();
-              navigate(topTabDestination(activeProfile, tab, location.pathname));
-            }}
-          >
-            <span className={s.navNum}>{tab.num}</span>
-            {tab.label}
-          </a>
-        ))}
-      </nav>
-
-      <button
-        type="button"
-        className={s.search}
-        onClick={openCommandPalette}
-        title="搜索命令、对话或文件"
-        data-no-drag
-      >
-        <Search size={12} />
-        <span>搜索命令、对话或文件…</span>
-        <span className={s.searchKbd}>⌘ K</span>
-      </button>
+      <div className={s.dragSpace} aria-hidden="true" />
 
       <div className={s.actions}>
-        <ProfileSelector variant="topbar" />
         <button
           type="button"
           className={s.iconBtn}
-          onClick={() => updateTheme({ theme: nextTheme })}
-          title={themeToggleLabel}
-          aria-label={themeToggleLabel}
-          data-theme-mode={themeConfig.theme}
+          onClick={openCommandPalette}
+          title="搜索命令、对话或文件 (⌘ K)"
+          aria-label="搜索命令、对话或文件"
+          data-no-drag
         >
-          <ThemeIcon size={16} />
+          <Search size={14} />
+        </button>
+        <button
+          type="button"
+          className={s.toolBtn}
+          data-active={sidebarVisible ? "true" : undefined}
+          onClick={() => setSidebarVisible(!sidebarVisible)}
+          title={sidebarVisible ? "收起会话栏" : "展开会话栏"}
+          aria-label={sidebarVisible ? "收起会话栏" : "展开会话栏"}
+          aria-pressed={sidebarVisible}
+          data-no-drag
+        >
+          <PanelLeft size={14} />
+          <span>会话</span>
+        </button>
+        <button
+          type="button"
+          className={s.toolBtn}
+          disabled={!sessionRoute}
+          onClick={toggleCanvas}
+          title={sessionRoute ? "打开/关闭画布" : "画布在对话页可用"}
+          data-no-drag
+        >
+          <PanelRight size={14} />
+          <span>画布</span>
         </button>
       </div>
     </header>

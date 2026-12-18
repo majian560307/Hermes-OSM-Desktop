@@ -35,6 +35,31 @@
   transition: var(--h-topbar-control-transition, background 0.12s, border-color 0.12s);
 }
 
+.trigger[data-variant="rail"] {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: var(--h-radius-pill);
+  border-color: var(--h-line);
+  background: var(--h-bg-soft);
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.triggerAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--h-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--h-accent);
+}
+
 .trigger:hover {
   background: var(--h-bg-soft);
 }

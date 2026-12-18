@@ -1,0 +1,81 @@
+/* 左侧 64px 图标导航栏 — OSM 外壳结构（对应概念稿 .rail） */
+
+.rail {
+  width: var(--h-rail-w);
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0 12px;
+  background: var(--h-bg-pane);
+  border-right: 1px solid var(--h-line);
+  overflow: hidden;
+}
+
+.railBrand {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+  border-radius: var(--h-radius-lg);
+  border: 1px solid transparent;
+  background: var(--h-accent);
+  color: var(--h-bg-app);
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.railBrand:hover {
+  filter: brightness(1.08);
+}
+
+.railBrandLetter {
+  font-family: var(--h-font-ui);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.railNav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+}
+
+.railBtn {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: var(--h-radius-lg);
+  background: transparent;
+  color: var(--h-text-3);
+  cursor: pointer;
+  transition: color 0.12s, background 0.12s, border-color 0.12s;
+}
+
+.railBtn:hover {
+  color: var(--h-text);
+  background: var(--h-bg-soft);
+}
+
+.railBtn[data-active="true"] {
+  color: var(--h-accent);
+  background: var(--h-accent-soft);
+  border-color: var(--h-accent-border);
+}
+
+.railSpacer {
+  flex: 1 1 auto;
+  min-height: 8px;
+}

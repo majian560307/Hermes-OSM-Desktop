@@ -151,6 +151,14 @@ export function DetailRoute() {
   const { data: modelOptionsCache } = useModelOptions();
   const activeProfile = useActiveProfileName();
   const preview = useSessionPreviewPanel(activeProfile, resolvePersistentSessionId(urlTaskId));
+  // 标题栏「画布」按钮：跨组件事件开关右侧预览轨（文件 · 改动 · 终端 · 日志）。
+  const previewToggleRef = useRef(preview.toggle);
+  previewToggleRef.current = preview.toggle;
+  useEffect(() => {
+    const onTogglePreview = () => previewToggleRef.current();
+    window.addEventListener("hermes:toggle-preview", onTogglePreview);
+    return () => window.removeEventListener("hermes:toggle-preview", onTogglePreview);
+  }, []);
   const [pickedModel, setPickedModel] = useState<{ sessionId: string; selection: ComposerModelSelection } | null>(null);
   const selectedModel = useMemo(() => {
     if (!taskId) return null;

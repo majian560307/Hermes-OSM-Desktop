@@ -25,9 +25,11 @@
 
 /* App-shell layout sizing — aligned with prototypes' --topbar-h / --sidebar-w / --statusbar-h. */
 :root {
-  --h-topbar-h: 48px;
+  --h-topbar-h: 44px;
   --h-statusbar-h: 28px;
   --h-sidebar-w: 248px;
+  --h-rail-w: 64px;
+  --h-panel-head-h: 60px;
   --h-tab-h: 36px;
   --h-page-content-max-width: 1120px;
   --h-page-content-gutter-x: 24px;
