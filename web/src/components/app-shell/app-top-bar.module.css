@@ -258,6 +258,7 @@
 .iconBtn[data-theme-mode="dark"],
 .iconBtn[data-theme-mode="dark-modern"],
 .iconBtn[data-theme-mode="dracula"],
-.iconBtn[data-theme-mode="catppuccin-mocha"] {
+.iconBtn[data-theme-mode="catppuccin-mocha"],
+.iconBtn[data-theme-mode="black-gold"] {
   color: var(--h-text);
 }

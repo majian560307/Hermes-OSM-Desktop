@@ -6,9 +6,9 @@ import {
   KeyRound,
   ServerCog,
   Settings2,
-  Sparkles,
 } from "lucide-react";
 import { Button, Dialog } from "@hermes/shared-ui";
+import osmEmblem from "@/assets/osm-emblem.png";
 import { useModelInfo } from "@/hooks/use-config";
 import s from "./model-onboarding-dialog.module.css";
 
@@ -91,7 +91,7 @@ export function ModelOnboardingDialog() {
         <Dialog.Content className={s.dialog}>
           <header className={s.header}>
             <span className={s.heroIcon} aria-hidden="true">
-              <Sparkles size={28} />
+              <img className={s.heroEmblem} src={osmEmblem} alt="" />
             </span>
             <div>
               <p className={s.kicker}>首次使用</p>

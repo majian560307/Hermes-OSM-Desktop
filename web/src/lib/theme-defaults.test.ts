@@ -7,8 +7,8 @@ import {
 } from "@hermes/shared-ui";
 
 describe("theme defaults", () => {
-  it("defaults to modern light when no skin is stored", () => {
-    expect(DEFAULT_THEME_CONFIG).toEqual({ theme: "light-modern", density: "comfortable", scale: "md" });
+  it("defaults to OSM black-gold when no skin is stored", () => {
+    expect(DEFAULT_THEME_CONFIG).toEqual({ theme: "black-gold", density: "comfortable", scale: "md" });
     expect(normalizeThemeConfig(undefined)).toEqual(DEFAULT_THEME_CONFIG);
   });
 

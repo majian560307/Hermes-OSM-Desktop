@@ -338,7 +338,7 @@ export function ThemeSection({ showHeading = true }: SettingsSectionProps) {
 
         <AppearanceRow
           label="主题"
-          sub="社区浅色和社区深色是默认主题，其他主题作为备选保留。"
+          sub="OSM 黑金是社区版默认，Hermes 蓝白是传统色，其余主题作为备选保留。"
           right={
             <ThemeSkinPicker
               value={config.theme}
@@ -386,6 +386,26 @@ const THEME_SKINS: Array<{
   text: string;
   accent: string;
 }> = [
+  {
+    value: "black-gold",
+    label: "OSM 黑金",
+    sub: "墨黑鎏金 · 社区默认",
+    bg: "#0c0b09",
+    pane: "#14120d",
+    soft: "#262117",
+    text: "#f2ead6",
+    accent: "#d4af37",
+  },
+  {
+    value: "blue-white",
+    label: "Hermes 蓝白",
+    sub: "白底正蓝 · 传统配色",
+    bg: "#f6f8fb",
+    pane: "#ffffff",
+    soft: "#e8eef7",
+    text: "#17202b",
+    accent: "#2563eb",
+  },
   {
     value: "light",
     label: "浅色",

@@ -235,12 +235,84 @@
   --rust: #f38ba8;
 }
 
+/* ── OSM 社区版：黑金（主品牌）与 Hermes 蓝白（传统）────── */
+[data-theme="black-gold"] {
+  /* OSM 黑金：近墨底色、鎏金强调，结构灰保持中性。 */
+  --h-bg-app: #0c0b09;
+  --h-bg-pane: #14120d;
+  --h-bg-soft: #1c1913;
+  --h-bg-input: #1e1b14;
+  --h-bg-chip: #262117;
+  --h-bg-code: #16130d;
+  --h-line: #322b1d;
+  --h-line-soft: #211c11;
+  --h-text: #f2ead6;
+  --h-text-2: #d8cdaf;
+  --h-text-3: #b3a784;
+  --h-text-4: #8a7f5f;
+  --h-ok: #9abf77;
+  --h-ok-soft: rgba(154, 191, 119, 0.12);
+  --h-warn: #d4af37;
+  --h-warn-soft: rgba(212, 175, 55, 0.12);
+  --h-err: #d05c4f;
+  --h-danger: #d05c4f;
+  --h-shadow: none;
+  --h-shadow-l: none;
+  --h-shadow-soft: none;
+  --h-sidebar-stripe: #14120d;
+  --h-accent: #d4af37;
+  --h-accent-contrast: #14100a;
+  --h-accent-soft: rgba(212, 175, 55, 0.14);
+  --h-accent-border: rgba(212, 175, 55, 0.45);
+  --sky: #7fb3d5;
+  --plum: #b39ddb;
+  --amber: #d4af37;
+  --moss: #9abf77;
+  --rust: #d05c4f;
+}
+
+[data-theme="blue-white"] {
+  /* Hermes 传统蓝白：白底、正蓝强调，克制不泛紫。 */
+  --h-bg-app: #f6f8fb;
+  --h-bg-pane: #ffffff;
+  --h-bg-soft: #eef2f8;
+  --h-bg-input: #ffffff;
+  --h-bg-chip: #e8eef7;
+  --h-bg-code: #f2f5fa;
+  --h-line: #d7dee8;
+  --h-line-soft: #e6ebf2;
+  --h-text: #17202b;
+  --h-text-2: #36424f;
+  --h-text-3: #5a6675;
+  --h-text-4: #8592a1;
+  --h-ok: #16825d;
+  --h-ok-soft: rgba(22, 130, 93, 0.1);
+  --h-warn: #9d6b00;
+  --h-warn-soft: rgba(157, 107, 0, 0.1);
+  --h-err: #d13438;
+  --h-danger: #d13438;
+  --h-shadow: none;
+  --h-shadow-l: none;
+  --h-shadow-soft: none;
+  --h-sidebar-stripe: #f1f4f9;
+  --h-accent: #2563eb;
+  --h-accent-contrast: #ffffff;
+  --h-accent-soft: #dbe7fd;
+  --h-accent-border: #9dbdf6;
+  --sky: #2563eb;
+  --plum: #8e44ad;
+  --amber: #9d6b00;
+  --moss: #16a34a;
+  --rust: #d13438;
+}
+
 /* ── PrimeAPP tri-state status palette
    Black / white / grey remain the structural palette. Operational states use
    only PrimeAPP green, yellow and red across every theme. */
 :root,
 [data-theme="light"],
-[data-theme="light-modern"] {
+[data-theme="light-modern"],
+[data-theme="blue-white"] {
   --h-ok: var(--h-palette-success-light-fg);
   --h-ok-soft: var(--h-palette-success-light-surface);
   --h-ok-border: var(--h-palette-success-light-border);
@@ -263,7 +335,8 @@
 [data-theme="dark"],
 [data-theme="dark-modern"],
 [data-theme="dracula"],
-[data-theme="catppuccin-mocha"] {
+[data-theme="catppuccin-mocha"],
+[data-theme="black-gold"] {
   --h-ok: var(--h-palette-success-dark-fg);
   --h-ok-soft: var(--h-palette-success-dark-surface);
   --h-ok-border: var(--h-palette-success-dark-border);

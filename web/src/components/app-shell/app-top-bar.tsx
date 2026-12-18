@@ -22,8 +22,8 @@ export function AppTopBar() {
   }, [activeProfile, location.pathname, location.search]);
   const { config: themeConfig, update: updateTheme } = useTheme();
   const { openCommandPalette } = useCommandPalette();
-  const isDarkTheme = ["dark", "dark-modern", "dracula", "catppuccin-mocha"].includes(themeConfig.theme);
-  const nextTheme = isDarkTheme ? "light-modern" : "dark-modern";
+  const isDarkTheme = ["dark", "dark-modern", "dracula", "catppuccin-mocha", "black-gold"].includes(themeConfig.theme);
+  const nextTheme = isDarkTheme ? "blue-white" : "black-gold";
   const ThemeIcon =
     isDarkTheme ? Sun : Moon;
   const themeToggleLabel = `切换到${isDarkTheme ? "浅色" : "深色"}模式`;

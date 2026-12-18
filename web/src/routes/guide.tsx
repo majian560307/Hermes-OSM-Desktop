@@ -91,7 +91,7 @@ export function GuideRoute() {
           size={44}
           title="Hermes Agent 品牌 Logo"
           tone={
-            themeConfig.theme === "light" || themeConfig.theme === "light-modern"
+            themeConfig.theme === "light" || themeConfig.theme === "light-modern" || themeConfig.theme === "blue-white"
               ? "dark"
               : "light"
           }
