@@ -1,4 +1,4 @@
-import hermesLogo from "@/assets/hermes-default-avatar.png";
+import hermesLogo from "@/assets/osm-emblem.png";
 
 interface HermesLogoMarkProps {
   size?: number;

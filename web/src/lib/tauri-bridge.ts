@@ -99,7 +99,7 @@ import {
   verifyBackendVersion,
   type BackendRecoveryReason,
 } from "./version-check";
-import hermesLogo from "@/assets/hermes-default-avatar.png";
+import hermesLogo from "@/assets/osm-emblem.png";
 
 let invoke: typeof import("@tauri-apps/api/core").invoke;
 
